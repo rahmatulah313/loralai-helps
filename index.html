@@ -3295,11 +3295,13 @@ document.addEventListener('click',function(e){
   }
   function mergeApproved(snap){
     LH._cn = snap.size;
-    var grouped = {};
+    var grouped = {}, seen = {};
     snap.forEach(function(doc){
       var d = doc.data();
       if(!d || d.status!=='approved' || !d.store || isPrivate(d.store) || !d.record || typeof d.record!=='object') return;
       d.record.status = 'approved';
+      d.record._cloud = true;
+      (seen[d.store] = seen[d.store] || {})[String(d.record.id)] = 1;
       (grouped[d.store] = grouped[d.store] || []).push(d.record);
     });
     Object.keys(grouped).forEach(function(k){
@@ -3310,6 +3312,14 @@ document.addEventListener('click',function(e){
       });
       LH.db.put(k, Object.keys(byId).map(function(id){ return byId[id]; }));
     });
+    if(!(snap.metadata && snap.metadata.fromCache)){
+      LH.adminStores().forEach(function(st){
+        var k = st[0]; if(isPrivate(k)) return;
+        var loc = LH.db.raw(k);
+        var keep = loc.filter(function(x){ return !x._cloud || (seen[k] && seen[k][String(x.id)]); });
+        if(keep.length !== loc.length) LH.db.put(k, keep);
+      });
+    }
     status('☁️ Firebase سے منظور شدہ معلومات منسلک ہیں', true);
   }
   function uploadNew(k, oldRows, newRows){
@@ -3349,6 +3359,7 @@ document.addEventListener('click',function(e){
       db = firebase.firestore();
       ready = true;
       LH._cdb = db;
+      LH._cdel = function(k,id){ return db.collection('public_records').doc(docKey(k,id)).delete(); };
       status('☁️ Firebase سے رابطہ قائم ہو رہا ہے...', true);
       db.collection('public_records').where('status','==','approved')
         .onSnapshot(mergeApproved, function(err){
@@ -3478,5 +3489,189 @@ LH.isAdmDev=function(){try{return LH.isAdmin()||localStorage.getItem('lh_admdev'
   };
 })();
 </script>
+<script>
+/* ===== حصہ 30: حذف کرنا کلاؤڈ سے بھی ===== */
+LH.canDel=function(t){
+  var r=LH.db.raw(t.s).filter(function(x){return x.id===t.id})[0];if(!r)return false;
+  if(LH.isAdmin())return true;
+  var u=LH.uid();return !!u&&r.by===u&&r.status==='pending';
+};
+LH.delRec=function(){
+  var t=LH.delTarget(LH._cur);if(!t||!LH.canDel(t))return;
+  if(!confirm('کیا آپ واقعی یہ اندراج مٹانا چاہتے ہیں؟ یہ سب فونز سے ہٹ جائے گا۔'))return;
+  function fin(){if(LH.db.put(t.s,LH.db.raw(t.s).filter(function(x){return x.id!==t.id})))history.back();else alert('حذف نہیں ہو سکا۔');}
+  if(LH.isAdmin()&&LH._cdel)LH._cdel(t.s,t.id).then(fin).catch(function(e){alert('کلاؤڈ سے حذف نہیں ہو سکا: '+(e.code||e.message));});
+  else fin();
+};
+(function(){
+  var _aa=LH.admAct;
+  LH.admAct=function(s,id,st){
+    if(st==='delete'){
+      if(!confirm('یہ اندراج سب فونز سے ہمیشہ کے لیے حذف ہو جائے گا۔ جاری رکھیں؟'))return;
+      var fin=function(){LH.db.put(s,LH.db.raw(s).filter(function(x){return x.id!==id}));LH.admRefresh();};
+      if(LH._cdel)LH._cdel(s,id).then(fin).catch(function(e){alert('کلاؤڈ سے حذف نہیں ہو سکا: '+(e.code||e.message));});else fin();
+      return;
+    }
+    _aa.apply(LH,arguments);
+  };
+})();
+</script>
+<style>
+.dev{margin:6px 16px 0;background:#fff;border-radius:18px;padding:12px 14px;display:flex;align-items:center;gap:12px;box-shadow:0 3px 12px rgba(18,61,45,.08)}
+.dev .ph{width:54px;height:54px;border-radius:50%;background:#e2efe7;color:#166534;display:grid;place-items:center;font:700 22px system-ui,sans-serif;overflow:hidden;flex:none;border:2px solid #23834D}
+.dev .ph img{width:100%;height:100%;object-fit:cover}
+.dev small{display:block;font-size:11.5px;color:var(--muted)}.dev b{font:700 15px/1.6 system-ui,sans-serif;direction:ltr;display:block;text-align:right;color:var(--dark)}
+html.dark .dev{background:#1b2a23}
+</style>
+<script>
+/* ===== حصہ 31: صارفین کی تصدیق، پاس ورڈ، اعلان کی مدت، لنک کے ساتھ شیئر، ڈویلپر کارڈ ===== */
+LH.APP_URL='https://rahmatulah313.github.io/loralai-helps/';
+
+/* کلاؤڈ کے لیے مشترکہ مدد گار: لاگ اِن کا انتظار */
+LH.cloudAuthed=function(cb){
+  if(!(window.firebase&&firebase.auth))return cb();
+  var un=firebase.auth().onAuthStateChanged(function(u){un();
+    if(!u)return cb();
+    u.getIdToken(true).then(function(){setTimeout(cb,400)}).catch(cb);});
+};
+LH.cloudRetry=function(fn,done,fail,n){
+  n=n||0;fn().then(done).catch(function(e){if(e&&e.code==='permission-denied'&&n<3)setTimeout(function(){LH.cloudRetry(fn,done,fail,n+1)},900);else fail(e);});
+};
+
+/* ---- نئے صارفین: اکاؤنٹ بنتے ہی کلاؤڈ کو اطلاع ---- */
+LH.ridNew=function(){var a='abcdefghijklmnopqrstuvwxyz0123456789',s='';for(var i=0;i<20;i++)s+=a[Math.floor(Math.random()*a.length)];return s;};
+LH.userPush=function(u){
+  if(!LH._cdb||!u)return;
+  if(!u.rid){u.rid=LH.ridNew();var l=LH.db.raw('users');l.forEach(function(x){if(x.id===u.id)x.rid=u.rid});LH.db.put('users',l);}
+  LH._cdb.collection('user_accounts').doc(u.rid).set({name:u.name||'',mobile:u.mobile||'',localId:u.id,date:u.date||'',status:'pending'}).catch(function(){});
+};
+(function(){
+  var _r=LH.regDone;
+  LH.regDone=function(){
+    var n0=LH.db.raw('users').length;_r.apply(LH,arguments);
+    var l=LH.db.raw('users');if(l.length>n0)LH.userPush(l[0]);
+  };
+})();
+/* صارف کی اپنی ایپ: ایڈمن کی تصدیق آ گئی یا نہیں */
+LH.userSync=function(){
+  var me=null;try{me=LH.me()}catch(e){}
+  if(!me||!LH._cdb||me.status==='approved')return;
+  if(!me.rid){LH.userPush(me);return;}
+  LH._cdb.collection('user_accounts').doc(me.rid).get().then(function(d){
+    if(!d.exists)return;var st=d.data().status;
+    if(st==='approved'){LH.admSet('users',me.id,'approved');LH.toast('مبارک ہو! ایڈمن نے آپ کی تصدیق کر دی۔');LH.hprof();if(LH._cur==='profile')LH.show('profile');}
+  }).catch(function(){});
+};
+setTimeout(function(){LH.userSync()},3000);
+
+/* ---- ایڈمن پینل: کلاؤڈ کے نئے صارفین + پاس ورڈ + صفائی ---- */
+(function(){
+  var _v=LH.admView;
+  LH.admView=function(){
+    _v.apply(LH,arguments);var b=$('innerBody');if(!b)return;
+    var cb=$('cloudBox');if(cb)cb.insertAdjacentHTML('afterend','<div id="cloudUsers"></div>');
+    var d=b.querySelector('.delbtn');
+    var h='<button class="gobtn" onclick="openPage(\'admpw\')">ایڈمن پاس ورڈ تبدیل کریں</button>';
+    if(d)d.insertAdjacentHTML('beforebegin',h);
+    LH.cloudUsersLoad();LH.cleanExpired();
+  };
+})();
+LH.cloudUsersLoad=function(){
+  var box=$('cloudUsers');if(!box||!LH._cdb)return;
+  box.innerHTML='<div class="section-title">☁️ نئے صارفین (تصدیق کے منتظر)</div><div class="note blue">لوڈ ہو رہا ہے...</div>';
+  LH.cloudAuthed(function(){
+    LH.cloudRetry(function(){return LH._cdb.collection('user_accounts').where('status','==','pending').get()},function(s){
+      var rows=[];s.forEach(function(d){rows.push({id:d.id,d:d.data()})});LH._cu=rows;
+      var h='<div class="section-title">☁️ نئے صارفین (تصدیق کے منتظر): '+rows.length+'</div>';
+      if(!rows.length)h+='<div class="note blue">کوئی نیا صارف انتظار میں نہیں۔</div>';
+      rows.forEach(function(r,i){
+        h+='<div class="adm-item"><div style="display:flex;gap:8px;justify-content:space-between"><b style="font-size:15px;line-height:1.8">'+LH.esc(r.d.name||'')+'</b><span class="badge y">زیرِ منظوری</span></div>'+
+         '<p>موبائل: <span style="direction:ltr;display:inline-block">'+LH.esc(r.d.mobile||'')+'</span> · '+LH.esc(r.d.date||'')+'</p><div style="display:flex;gap:6px;margin-top:6px">'+
+         '<button class="abtn ok" onclick="LH.cloudUserAct('+i+',\'approved\')">تصدیق کریں</button><button class="abtn no" onclick="LH.cloudUserAct('+i+',\'rejected\')">مسترد</button><button class="abtn no" onclick="LH.cloudUserAct('+i+',\'delete\')">حذف</button></div></div>';
+      });
+      box.innerHTML=h;
+    },function(e){box.innerHTML='<div class="note">صارفین کی فہرست نہیں کھلی: '+LH.esc(e.code||e.message||'')+'۔ Firestore Rules میں user_accounts کا حصہ شامل کریں۔</div>';});
+  });
+};
+LH.cloudUserAct=function(i,st){
+  var r=LH._cu&&LH._cu[i];if(!r)return;var ref=LH._cdb.collection('user_accounts').doc(r.id),p;
+  if(st==='delete'){if(!confirm('یہ صارف کی درخواست حذف کر دیں؟'))return;p=ref.delete();}
+  else p=ref.update({status:st,decided:LH.today()});
+  p.then(function(){LH.toast(st==='approved'?'صارف کی تصدیق ہو گئی۔':'ہو گیا۔');LH.cloudUsersLoad();}).catch(function(e){alert('نہیں ہو سکا: '+(e.code||e.message));});
+};
+LH.route('admpw',function(){
+  if(!LH.isAdmin())return LH.admLogin();
+  LH.shell('ایڈمن پاس ورڈ تبدیل کریں','#123D2D',
+   '<div class="fm us"><label>موجودہ پاس ورڈ</label><input type="password" id="pw0" autocomplete="current-password"><label>نیا پاس ورڈ (کم از کم 8 حروف)</label><input type="password" id="pw1" autocomplete="new-password"><label>نیا پاس ورڈ دوبارہ</label><input type="password" id="pw2" autocomplete="new-password"></div>'+
+   '<button class="addbtn us" onclick="LH.admPwSave()">پاس ورڈ بدلیں</button><button class="gobtn" onclick="LH.admPwReset()">پاس ورڈ بھول گئے؟ ری سیٹ کا ای میل بھیجیں</button>','n-profile');
+});
+LH.admPwSave=function(){
+  var u=window.firebase&&firebase.auth&&firebase.auth().currentUser;
+  if(!u){alert('دوبارہ ایڈمن لاگ اِن کریں۔');return;}
+  var c=$('pw0').value,a=$('pw1').value,b=$('pw2').value;
+  if(a.length<8){alert('نیا پاس ورڈ کم از کم 8 حروف کا ہو۔');return;}
+  if(a!==b){alert('دونوں نئے پاس ورڈ ایک جیسے نہیں ہیں۔');return;}
+  u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,c)).then(function(){return u.updatePassword(a)})
+   .then(function(){LH.toast('پاس ورڈ بدل گیا۔');history.back();})
+   .catch(function(e){alert('پاس ورڈ نہیں بدلا۔ موجودہ پاس ورڈ چیک کریں۔ ('+(e.code||'خرابی')+')');});
+};
+LH.admPwReset=function(){
+  var u=window.firebase&&firebase.auth&&firebase.auth().currentUser;
+  if(!u){alert('دوبارہ ایڈمن لاگ اِن کریں۔');return;}
+  firebase.auth().sendPasswordResetEmail(u.email).then(function(){alert('ری سیٹ کا ای میل آپ کے ان باکس (اور اسپیم) میں بھیج دیا گیا ہے۔');}).catch(function(e){alert('ای میل نہیں گیا: '+(e.code||''));});
+};
+
+/* ---- اعلان کی مدت ---- */
+(function(){
+  var _vis=LH.db.vis;
+  LH.db.vis=function(k,x){if(k==='announces'&&x.expires&&x.expires<Date.now()&&!LH.isAdmin())return false;return _vis.call(LH.db,k,x);};
+  var _set=LH.db.set;
+  LH.db.set=function(k,v){
+    if(k==='announces'&&v&&v[0]&&v[0].status!=='rejected'&&v[0].expires===undefined&&$('n-exp')){var d=parseInt($('n-exp').value,10)||0;v[0].expires=d?Date.now()+d*86400000:0;}
+    return _set.call(LH.db,k,v);
+  };
+  var _s=LH.shell;
+  LH.shell=function(){
+    _s.apply(LH,arguments);var b=$('innerBody');if(!b)return;
+    if(LH._cur==='anadd'&&!$('n-exp')){var dt=$('n-date');if(dt)dt.insertAdjacentHTML('afterend','<label>اعلان کب تک دکھایا جائے؟</label><select id="n-exp"><option value="1">1 دن</option><option value="3">3 دن</option><option value="7" selected>7 دن</option><option value="15">15 دن</option><option value="30">30 دن</option><option value="0">مدت ختم نہ ہو</option></select>');}
+  };
+})();
+LH.cleanExpired=function(){
+  if(!LH.isAdmin())return;
+  var l=LH.db.raw('announces'),now=Date.now(),gone=l.filter(function(x){return x.expires&&x.expires<now});
+  if(!gone.length)return;
+  var rest=l.filter(function(x){return !(x.expires&&x.expires<now)});
+  Promise.all(gone.map(function(x){return LH._cdel?LH._cdel('announces',x.id).catch(function(){}):Promise.resolve()})).then(function(){LH.db.put('announces',rest);});
+};
+
+/* ---- لنک کے ساتھ شیئر ---- */
+LH.share=function(){
+  var t=LH.favTarget(LH._cur),r=t&&LH.db.raw(t.s).filter(function(x){return x.id===t.id})[0];if(!r)return;
+  var txt='لورالائی ہیلپ\n'+(r.name||r.title||'')+' ('+(LH._st[t.s]||'')+')'+(r.area?'\n'+r.area:'')+(r.phone&&r.showPhone!==false&&t.s!=='welfare'?'\nفون: '+r.phone:'')+
+   '\n\nایپ میں دیکھیں:\n'+LH.APP_URL+'#r='+encodeURIComponent(LH._cur);
+  if(navigator.share)navigator.share({text:txt}).catch(function(){});else window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank');
+};
+LH.shareApp=function(){
+  var t='لورالائی ہیلپ: لورالائی کے ہسپتال، اسکول، ٹرانسپورٹ، نوکریاں اور خدمات ایک ایپ میں۔\n'+LH.APP_URL;
+  if(navigator.share)navigator.share({text:t}).catch(function(){});else window.open('https://wa.me/?text='+encodeURIComponent(t),'_blank');
+};
+LH.openHash=function(){
+  var h=location.hash;if(LH._hd||h.indexOf('#r=')!==0)return;
+  var r=decodeURIComponent(h.slice(3)),t=null;try{t=LH.delTarget(r)}catch(e){}if(!t)return;
+  if(LH.db.get(t.s).filter(function(x){return x.id===t.id})[0]){LH._hd=1;try{history.replaceState(null,'',location.pathname)}catch(e){}openPage(r);}
+};
+[1200,3000,6000].forEach(function(ms){setTimeout(LH.openHash,ms)});
+
+/* ---- ڈویلپر کارڈ (30 شعبوں کے نیچے) ---- */
+(function(){
+  var _he=LH.homeExtra;
+  LH.homeExtra=function(){
+    _he.apply(LH,arguments);
+    if(!$('devCard')&&$('grid'))$('grid').insertAdjacentHTML('afterend','<div class="dev" id="devCard"><div class="ph"><img src="developer.jpg" alt="" onerror="this.parentNode.textContent=\'H\'"></div><div style="flex:1"><small>ایپ ڈویلپر</small><b>Hafiz Rahmat ullah Khalid</b></div></div>');
+  };
+  LH.homeExtra();
+})();
+</script>
+
 </body>
 </html>
