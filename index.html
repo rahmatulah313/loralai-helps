@@ -3402,7 +3402,8 @@ LH.cloudLoad=function(){
   var box=$('cloudBox');if(!box)return;
   if(!LH._cdb){box.innerHTML='<div class="note">کلاؤڈ سے رابطہ نہیں ہے۔ انٹرنیٹ چیک کر کے صفحہ دوبارہ کھولیں۔</div>';return;}
   box.innerHTML='<div class="section-title">☁️ کلاؤڈ میں زیرِ منظوری (سب فونز سے)</div><div class="note blue">لوڈ ہو رہا ہے...</div>';
-  LH._cdb.collection('public_records').where('status','==','pending').get().then(function(s){
+  function fail(e){box.innerHTML='<div class="note">کلاؤڈ کی فہرست نہیں کھلی: '+LH.esc(e.code||e.message||'')+'۔</div><button class="gobtn" onclick="LH.cloudLoad()">دوبارہ کوشش کریں</button><div class="note blue">اگر بار بار یہی آئے تو ایڈمن سے باہر نکل کر دوبارہ لاگ اِن کریں اور Firestore Rules میں ای میل چیک کریں۔</div>';}
+  function draw(s){
     var rows=[];s.forEach(function(d){rows.push({id:d.id,d:d.data()})});LH._cr=rows;
     var h='<div class="section-title">☁️ کلاؤڈ میں زیرِ منظوری (سب فونز سے): '+rows.length+'</div>';
     if(!rows.length)h+='<div class="note blue">کلاؤڈ میں کوئی زیرِ منظوری اندراج نہیں۔</div>';
@@ -3415,7 +3416,19 @@ LH.cloudLoad=function(){
        '<div class="adm-det" style="display:none;margin-top:6px">'+LH.admDetail(x)+'</div></div>';
     });
     box.innerHTML=h;
-  }).catch(function(e){box.innerHTML='<div class="note">کلاؤڈ کی فہرست نہیں کھلی: '+LH.esc(e.code||e.message||'')+'۔ لاگ اِن اور Firestore Rules چیک کریں۔</div>';});
+  }
+  function query(n){
+    LH._cdb.collection('public_records').where('status','==','pending').get().then(draw).catch(function(e){
+      /* لاگ اِن کے فوراً بعد ٹوکن ابھی Firestore تک نہ پہنچا ہو تو کچھ دیر بعد دوبارہ کوشش */
+      if(e&&e.code==='permission-denied'&&n<3)setTimeout(function(){query(n+1)},900);else fail(e);
+    });
+  }
+  if(!(window.firebase&&firebase.auth)){query(0);return;}
+  var un=firebase.auth().onAuthStateChanged(function(u){
+    un();
+    if(!u){try{sessionStorage.removeItem('lh_admin')}catch(x){}box.innerHTML='<div class="note">ایڈمن لاگ اِن ختم ہو چکا ہے۔ ایڈمن پینل سے باہر نکل کر دوبارہ لاگ اِن کریں۔</div>';return;}
+    u.getIdToken(true).then(function(){setTimeout(function(){query(0)},400)}).catch(function(){query(0)});
+  });
 };
 LH.cloudAct=function(i,st){
   var r=LH._cr&&LH._cr[i];if(!r||!LH._cdb)return;
