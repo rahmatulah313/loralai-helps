@@ -2895,7 +2895,7 @@ LH.admView=function(){
    (total>80?'<div class="med-intro">پہلے 80 اندراجات ('+total+' میں سے)۔ شعبہ چن کر فہرست چھوٹی کریں۔</div>':'')+list+
    ''+LH.admBackupHtml()+'<button class="gobtn" onclick="openPage(\'users\')">رجسٹرڈ صارفین کی فہرست</button><button class="delbtn" onclick="LH.admOut()">ایڈمن سے باہر نکلیں</button><div style="height:12px"></div>','n-profile');
 };
-LH.profBtns.push(['ایڈمن پینل','admin']);
+/* ایڈمن کا بٹن اب عام صارفین کو نہیں دکھتا (حصہ 29 دیکھیں) */
 
 /* ---------- حذف: صرف ایڈمن یا اندراج کا اپنا مالک ---------- */
 LH.canDel=function(t){
@@ -3451,6 +3451,29 @@ LH.cloudAct=function(i,st){
       var b=$('innerBody');if(!b)return;
       b.insertAdjacentHTML('afterbegin','<div id="cstat" class="note blue" style="background:'+(s.g?'#dcfce7':'#fef3c7')+';color:'+(s.g?'#166534':'#92400e')+'">'+LH.esc(s.m)+
        '<br>کلاؤڈ میں منظور شدہ اندراجات: <b>'+(LH._cn==null?'؟':LH._cn)+'</b></div><button class="gobtn" onclick="location.reload()">کلاؤڈ ڈیٹا دوبارہ لوڈ کریں</button>');
+    }
+  };
+})();
+</script>
+<script>
+/* ===== حصہ 29: ایڈمن کا آپشن صرف ایڈمن کے فون میں ===== */
+LH.isAdmDev=function(){try{return LH.isAdmin()||localStorage.getItem('lh_admdev')==='1'}catch(e){return false}};
+(function(){
+  var _v=LH.admView;
+  LH.admView=function(){try{localStorage.setItem('lh_admdev','1')}catch(e){}_v.apply(LH,arguments);};
+  var _s=LH.shell;
+  LH.shell=function(){
+    _s.apply(LH,arguments);var b=$('innerBody');if(!b)return;
+    if(LH._cur==='profile'&&LH.isAdmDev()&&!$('admbtn')){
+      var h='<button class="gobtn" id="admbtn" onclick="openPage(\'admin\')">ایڈمن پینل</button>',d=b.querySelector('.delbtn');
+      if(d)d.insertAdjacentHTML('beforebegin',h);else b.insertAdjacentHTML('beforeend',h);
+    }
+    if(LH._cur==='settings'){
+      var n=[].slice.call(b.querySelectorAll('.note.blue')).filter(function(x){return /ورژن/.test(x.textContent)})[0];
+      if(n&&!n._sec){n._sec=1;n.onclick=function(){
+        LH._tp=(LH._tp||0)+1;clearTimeout(LH._tt2);LH._tt2=setTimeout(function(){LH._tp=0},4000);
+        if(LH._tp>=7){LH._tp=0;try{localStorage.setItem('lh_admdev','1')}catch(e){}LH.toast('ایڈمن آپشن اس فون پر فعال ہو گیا۔');openPage('admin');}
+      };}
     }
   };
 })();
