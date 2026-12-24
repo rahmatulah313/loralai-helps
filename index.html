@@ -3905,5 +3905,129 @@ var t=setInterval(function(){
 },1000);
 })();
 </script>
+<style>#devCard{display:none!important}.sp{background:linear-gradient(135deg,#166534,#23834D);color:#fff;border-radius:16px;padding:14px;margin:18px 0;text-align:center}</style>
+<script>
+/* ===== منظوری والے، ری ایکٹ گنتی، اسپانسرشپ، ایپ کے بارے میں، صارف نمبر ===== */
+(function(){
+var esc=function(s){return LH.esc(s||'').replace(/"/g,'&quot;')},db=function(){return LH._cdb};
+function need(){if(db()&&window.firebase&&firebase.auth)return true;alert('انٹرنیٹ چیک کریں، کلاؤڈ سے رابطہ نہیں۔');return false}
+function fail(e){alert('کام نہیں ہوا: '+(e.code||e.message))}
+function inp(id,l,t,v){return '<label>'+l+'</label><input type="'+(t||'text')+'" id="'+id+'" value="'+esc(v)+'">'}
+function btn(t,f){return '<button class="addbtn us" onclick="'+f+'">'+t+'</button>'}
+
+/* ---- منظوری والے ---- */
+LH.route('mods',function(){
+  if(!LH.isAdmin())return LH.admLogin();
+  LH.shell('پوسٹ منظوری والے','#123D2D','<div class="fm us">'+inp('md-e','ای میل','email')+inp('md-c','خفیہ کوڈ (کم از کم 6)','password')+inp('md-m','موبائل نمبر','tel')+'</div>'+btn('شامل کریں','LH.modAdd()')+'<div id="mdl"></div>','n-profile');
+  if(db())db().collection('moderators').get().then(function(s){var h='';s.forEach(function(d){h+='<div class="note">'+esc(d.id)+'<br>'+esc(d.data().mobile)+'<br><button class="delbtn" data-e="'+esc(d.id)+'" onclick="LH.modDel(this.dataset.e)">ہٹائیں</button></div>'});if($('mdl'))$('mdl').innerHTML=h}).catch(fail);
+});
+LH.modAdd=function(){
+  var e=$('md-e').value.trim().toLowerCase(),c=$('md-c').value,m=$('md-m').value.trim();
+  if(!e||c.length<6||!m){alert('ای میل، 6 حرفی کوڈ اور موبائل لکھیں۔');return}
+  if(!need())return;
+  var ref=db().collection('moderators').doc(e);
+  ref.set({mobile:m}).then(function(){
+    var a=firebase.initializeApp(firebase.app().options,'m'+Date.now());
+    return a.auth().createUserWithEmailAndPassword(e,c).then(function(){return a.delete()})
+      .catch(function(x){a.delete();if(x.code!=='auth/email-already-in-use')return ref.delete().then(function(){throw x})});
+  }).then(function(){LH.toast('شامل ہو گیا۔');LH.show('mods')}).catch(fail);
+};
+LH.modDel=function(e){if(confirm('ہٹائیں؟'))db().collection('moderators').doc(e).delete().then(function(){LH.show('mods')}).catch(fail)};
+LH.route('modlogin',function(){
+  LH.shell('منظوری والے کا لاگ اِن','#123D2D','<div class="fm us">'+inp('ml-e','ای میل','email')+inp('ml-c','خفیہ کوڈ','password')+'</div>'+btn('داخل ہوں','LH.modGo()'),'n-profile');
+});
+LH.modGo=function(){
+  if(!need())return;var e=$('ml-e').value.trim().toLowerCase();
+  try{sessionStorage.removeItem('lh_admin')}catch(x){}
+  firebase.auth().signInWithEmailAndPassword(e,$('ml-c').value).then(function(){
+    return db().collection('moderators').doc(e).get().then(function(d){if(!d.exists){firebase.auth().signOut();alert('اجازت نہیں ہے۔');return}LH.show('modq')});
+  }).catch(fail);
+};
+var Q=[];
+LH.route('modq',function(){
+  LH.shell('منظوری کی منتظر پوسٹیں','#123D2D','<div id="mq">لوڈ ہو رہا ہے...</div>','n-profile');
+  if(!need())return;
+  db().collection('public_records').where('status','==','pending').get().then(function(s){
+    Q=[];var h='';s.forEach(function(d){var r=d.data().record||{},i=Q.push(d.id)-1;
+      h+='<div class="note"><b>'+esc(r.name||r.title)+'</b><br>'+esc(r.area)+'<br>'+esc(r.text||r.desc||r.note||r.services)+'<br>'+esc(r.phone)+btn('منظور کریں','LH.modOk('+i+')')+'</div>'});
+    if($('mq'))$('mq').innerHTML=h||'کوئی پوسٹ منتظر نہیں۔';
+  }).catch(fail);
+});
+LH.modOk=function(i){db().collection('public_records').doc(Q[i]).update({status:'approved','record.status':'approved',decided:LH.today()}).then(function(){LH.show('modq')}).catch(fail)};
+
+/* ---- ری ایکٹ کی مشترکہ گنتی ---- */
+function counts(id){
+  if(!db())return;
+  db().collection('reactions').doc(id).get().then(function(d){
+    var x=d.data()||{},b=document.querySelectorAll('#rx button'),my={};
+    try{my=JSON.parse(localStorage.getItem('lh_react'))||{}}catch(e){}
+    for(var i=0;i<b.length;i++){var e=b[i].textContent.split(' ')[0];b[i].textContent=e+' '+Math.max(x['c'+i]||0,my[id]===i?1:0)}
+  }).catch(function(){});
+}
+var old=LH.react;
+LH.react=function(id,i){
+  var m={};try{m=JSON.parse(localStorage.getItem('lh_react'))||{}}catch(e){}
+  var was=m[id];old(id,i);counts(id);
+  if(!db()||!window.firebase)return;
+  var inc=firebase.firestore.FieldValue.increment,u={};
+  if(was!==undefined)u['c'+was]=inc(-1);
+  if(was!==i)u['c'+i]=inc(1);
+  db().collection('reactions').doc(id).set(u,{merge:true}).then(function(){counts(id)}).catch(function(){});
+};
+
+/* ---- اسپانسرشپ ---- */
+LH.route('sponsor',function(){
+  var h=[['ایک دن','500'],['ایک ہفتہ','1500'],['ایک مہینہ','5000']].map(function(p){return '<div class="pf-row"><small>'+p[0]+'</small><div>'+p[1]+' روپے</div></div>'}).join('');
+  LH.shell('اسپانسرشپ','#166534',h+'<div class="note blue"><b>رقم بھیجنے کا طریقہ</b><br>1۔ اپنی موبائل والٹ یا بینک ایپ سے اس نمبر پر رقم بھیجیں:<br><b dir="ltr">03363209510</b><br>2۔ رسید کا اسکرین شاٹ اور اپنا اشتہار اسی نمبر پر واٹس ایپ کریں۔<br>3۔ رقم کی تصدیق کے بعد اشتہار لگایا جائے گا۔</div><a class="callbtn us" style="background:#23834D" href="https://wa.me/923363209510">واٹس ایپ کریں</a>','n-home');
+});
+
+/* ---- ایپ کے بارے میں ---- */
+var R=['ایپ ڈویلپر','غلطیاں درست کرنے میں رہنمائی','وقت دینے والے ساتھی','مالی مدد کرنے والے'],A=[{name:'Hafiz Rahmat ullah Khalid'}],P={};
+LH.route('about',function(){
+  var draw=function(){
+    if(!$('abt'))return;
+    $('abt').innerHTML=R.map(function(r,i){var x=A[i]||{};return '<div class="note"><small>'+r+'</small><div class="pcflex">'+LH.pcAv(x,LH.UC,true)+'<h3>'+esc(x.name||'نام جلد شامل ہوگا')+'</h3></div><p style="white-space:pre-line">'+esc(x.info)+'</p>'+(LH.isAdmin()?'<div class="fm us">'+inp('ab-n'+i,'نام','text',x.name)+inp('ab-i'+i,'معلومات','text',x.info)+'<label>تصویر</label><input type="file" accept="image/*" data-i="'+i+'" onchange="LH.abPh(this)"></div>'+btn('محفوظ کریں','LH.abSave('+i+')'):'')+'</div>'}).join('');
+  };
+  LH.shell('ایپ کے بارے میں','#123D2D','<div id="abt"></div>','n-profile');draw();
+  if(db())db().collection('app_config').doc('about').get().then(function(d){if(d.exists){A=d.data().list;draw()}}).catch(function(){});
+});
+LH.abPh=function(el){LH.phPick(el);P.i=+el.dataset.i;LH._ph=''};
+LH.abSave=function(i){
+  if(!need())return;
+  var l=R.map(function(r,k){return A[k]||{}});
+  l[i]={name:$('ab-n'+i).value.trim(),info:$('ab-i'+i).value.trim(),photo:(P.i===i&&LH._ph)||l[i].photo||''};
+  db().collection('app_config').doc('about').set({list:l}).then(function(){A=l;LH.toast('محفوظ ہو گیا۔');LH.show('about')}).catch(fail);
+};
+
+/* ---- صارف کا رجسٹر نمبر (تاریخ کی ترتیب سے) ---- */
+function num(){
+  var a=LH.db.get('users').slice().sort(function(x,y){return String(x.date).localeCompare(String(y.date))||String(x.rid||x.id).localeCompare(String(y.rid||y.id))});
+  document.querySelectorAll('#usList .hcard').forEach(function(c){
+    if(c.querySelector('.rn'))return;
+    for(var k=0;k<a.length;k++)if(c.getAttribute('onclick').indexOf("user:"+a[k].id+"'")>-1){c.querySelector('.badges').innerHTML='<span class="badge rn">رجسٹر نمبر '+(k+1)+'</span>';break}
+  });
+}
+var f=LH.usFilter;LH.usFilter=function(v){f(v);num()};
+
+var sh=LH.shell;
+LH.shell=function(){
+  sh.apply(LH,arguments);
+  var b=$('innerBody'),c=LH._cur||'';if(!b)return;
+  if(c==='users')num();
+  var an=/^anp:(.+)$/.exec(c);if(an)counts(an[1]);
+  if(c==='profile'&&!$('abtb')){
+    var h='<button class="gobtn" id="abtb" onclick="openPage(\'about\')">ایپ کے بارے میں</button><button class="gobtn" onclick="openPage(\'modlogin\')">پوسٹ منظوری لاگ اِن</button>',t=$('tmblk');
+    if(t)t.insertAdjacentHTML('beforebegin',h);else b.insertAdjacentHTML('beforeend',h);
+  }
+  if(c==='admin'&&LH.isAdmin()&&!$('mdb'))b.insertAdjacentHTML('afterbegin','<button class="gobtn" id="mdb" onclick="openPage(\'mods\')">پوسٹ منظوری والے</button>');
+};
+var he=LH.homeExtra;
+LH.homeExtra=function(){
+  he.apply(LH,arguments);
+  var g=$('grid');if(g&&!$('spb'))g.parentNode.insertAdjacentHTML('beforeend','<div class="sp" id="spb" onclick="openPage(\'sponsor\')"><b>اسپانسرشپ</b><br>اپنا اشتہار لگوائیں — 500 روپے سے</div>');
+};
+LH.homeExtra();
+})();
+</script>
 </body>
 </html>
