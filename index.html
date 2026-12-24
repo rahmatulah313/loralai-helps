@@ -2364,7 +2364,7 @@ LH.usList=function(q){
     return '<button class="hcard" onclick="openPage(\'user:'+LH.esc(u.id)+'\')"><div class="pcflex">'+LH.pcAv(u,LH.UC,false)+
      '<div style="flex:1"><h3 style="font-size:16px;line-height:1.8;color:#166534">'+LH.esc(u.name)+'</h3>'+
      '<p>'+LH.esc(LH.canSee(u,'area')?(u.area||''):'')+'</p>'+
-     '<div class="badges"><span class="idb">'+LH.esc(u.id)+'</span><span class="badge">نمبر '+num+'</span></div></div></div></button>';
+     '<div class="badges"><span class="idb">'+LH.esc(u.id)+'</span>'+(u._cloud?'':'<span class="badge">نمبر '+num+'</span>')+'</div></div></div></button>';
   }).join('')+'</div>';
 };
 LH.usFilter=function(v){$('usList').innerHTML=LH.usList(v);};
@@ -3543,7 +3543,9 @@ LH.ridNew=function(){var a='abcdefghijklmnopqrstuvwxyz0123456789',s='';for(var i
 LH.userPush=function(u){
   if(!LH._cdb||!u)return;
   if(!u.rid){u.rid=LH.ridNew();var l=LH.db.raw('users');l.forEach(function(x){if(x.id===u.id)x.rid=u.rid});LH.db.put('users',l);}
-  LH._cdb.collection('user_accounts').doc(u.rid).set({name:u.name||'',mobile:u.mobile||'',localId:u.id,date:u.date||'',status:'pending'}).catch(function(){});
+  LH._cdb.collection('user_accounts').doc(u.rid).set({name:u.name||'',mobile:u.mobile||'',localId:u.id,date:u.date||'',status:'pending'}).then(function(){
+    LH._ust='ok';var l=LH.db.raw('users');l.forEach(function(x){if(x.id===u.id)x.pushed=true});LH.db.put('users',l);
+  }).catch(function(e){LH._ust=(e&&e.code)||'error';});
 };
 (function(){
   var _r=LH.regDone;
@@ -3554,15 +3556,20 @@ LH.userPush=function(u){
 })();
 /* صارف کی اپنی ایپ: ایڈمن کی تصدیق آ گئی یا نہیں */
 LH.userSync=function(){
+  if(!LH._cdb)return;
+  LH.db.raw('users').forEach(function(u){if(!u.pushed&&u.status!=='approved')LH.userPush(u);});
   var me=null;try{me=LH.me()}catch(e){}
-  if(!me||!LH._cdb||me.status==='approved')return;
-  if(!me.rid){LH.userPush(me);return;}
+  if(!me||me.status==='approved'||!me.rid)return;
   LH._cdb.collection('user_accounts').doc(me.rid).get().then(function(d){
     if(!d.exists)return;var st=d.data().status;
     if(st==='approved'){LH.admSet('users',me.id,'approved');LH.toast('مبارک ہو! ایڈمن نے آپ کی تصدیق کر دی۔');LH.hprof();if(LH._cur==='profile')LH.show('profile');}
   }).catch(function(){});
 };
-setTimeout(function(){LH.userSync()},3000);
+setTimeout(function(){LH.userSync()},3000);setTimeout(function(){LH.userSync()},9000);
+(function(){var _s=LH.shell;LH.shell=function(){_s.apply(LH,arguments);
+  if(LH._cur==='profile')LH.userSync();
+  var c=$('cstat');if(LH._cur==='settings'&&c&&!$('ustat'))c.insertAdjacentHTML('beforeend','<br><span id="ustat">نئے صارفین کی اطلاع: <b>'+(LH._ust==='ok'?'ایڈمن کو بھیج دی گئی':LH._ust?'خرابی ('+LH.esc(LH._ust)+')':'ابھی کوئی نہیں')+'</b></span>');
+};})();
 
 /* ---- ایڈمن پینل: کلاؤڈ کے نئے صارفین + پاس ورڈ + صفائی ---- */
 (function(){
@@ -3671,6 +3678,137 @@ LH.openHash=function(){
   };
   LH.homeExtra();
 })();
+</script>
+
+<script>
+/* ===== حصہ 32: سب فونز میں صارفین کی فہرست + ڈویلپر کی تصویر ایڈمن کے ہاتھ میں ===== */
+
+/* صارف کی صرف وہ معلومات جو اس نے "عوامی" رکھی ہوں (نام، اور وہ خانے جنہیں عوامی کیا) */
+LH.userPub=function(u){
+  var p={name:u.name||''};
+  if(u.photo&&u.photo.length<150000)p.photo=u.photo;
+  LH.PRF.forEach(function(f){if(u[f[0]]&&LH.pv(u,f[0])==='pub'){p[f[0]]=u[f[0]];p['p_'+f[0]]='pub';}});
+  if(u.mobile&&LH.pv(u,'mobile')==='pub'){p.mobile=u.mobile;p.p_mobile='pub';}
+  return p;
+};
+LH.userPush=function(u,upd){
+  if(!LH._cdb||!u)return;
+  if(!u.rid){u.rid=LH.ridNew();var l=LH.db.raw('users');l.forEach(function(x){if(x.id===u.id)x.rid=u.rid});LH.db.put('users',l);}
+  var id=upd?u.rid+'_u'+Date.now().toString(36):u.rid;
+  var data={name:u.name||'',mobile:u.mobile||'',localId:u.id,date:u.date||'',status:'pending',pub:LH.userPub(u)};
+  if(upd)data.updateOf=u.rid;
+  LH._cdb.collection('user_accounts').doc(id).set(data).then(function(){
+    LH._ust='ok';
+    if(!upd){var l=LH.db.raw('users');l.forEach(function(x){if(x.id===u.id)x.pushed=true});LH.db.put('users',l);}
+  }).catch(function(e){LH._ust=(e&&e.code)||'error';});
+};
+LH.userSync=function(){
+  if(!LH._cdb)return;
+  LH.db.raw('users').forEach(function(u){if(!u._cloud&&!u.pushed)LH.userPush(u);});
+};
+(function(){var _ps=LH.profSave;LH.profSave=function(){_ps.apply(LH,arguments);var m=LH.me();if(m&&m.rid&&m.pushed)LH.userPush(m,true);};})();
+
+/* ایڈمن: نئے صارفین اور پروفائل کی تبدیلیاں */
+LH.cloudUsersLoad=function(){
+  var box=$('cloudUsers');if(!box||!LH._cdb)return;
+  box.innerHTML='<div class="section-title">☁️ صارفین کی درخواستیں</div><div class="note blue">لوڈ ہو رہا ہے...</div>';
+  LH.cloudAuthed(function(){
+    LH.cloudRetry(function(){return LH._cdb.collection('user_accounts').where('status','==','pending').get()},function(s){
+      var rows=[];s.forEach(function(d){rows.push({id:d.id,d:d.data()})});LH._cu=rows;
+      var h='<div class="section-title">☁️ صارفین کی درخواستیں (تصدیق کے منتظر): '+rows.length+'</div>';
+      if(!rows.length)h+='<div class="note blue">کوئی درخواست انتظار میں نہیں۔</div>';
+      rows.forEach(function(r,i){
+        var upd=!!r.d.updateOf;
+        h+='<div class="adm-item"><div style="display:flex;gap:8px;justify-content:space-between"><b style="font-size:15px;line-height:1.8">'+LH.esc(r.d.name||'')+'</b><span class="badge y">'+(upd?'پروفائل میں تبدیلی':'نیا صارف')+'</span></div>'+
+         '<p>موبائل: <span style="direction:ltr;display:inline-block">'+LH.esc(r.d.mobile||'')+'</span> · '+LH.esc(r.d.date||'')+'</p><div style="display:flex;gap:6px;margin-top:6px">'+
+         '<button class="abtn ok" onclick="LH.cloudUserAct('+i+',\'approved\')">تصدیق کریں</button><button class="abtn no" onclick="LH.cloudUserAct('+i+',\'rejected\')">مسترد</button><button class="abtn no" onclick="LH.cloudUserAct('+i+',\'delete\')">حذف</button></div></div>';
+      });
+      box.innerHTML=h;
+    },function(e){box.innerHTML='<div class="note">صارفین کی فہرست نہیں کھلی: '+LH.esc(e.code||e.message||'')+'۔ Firestore Rules چیک کریں۔</div>';});
+  });
+};
+LH.cloudUserAct=function(i,st){
+  var r=LH._cu&&LH._cu[i];if(!r)return;var db=LH._cdb,ref=db.collection('user_accounts').doc(r.id),p;
+  if(st==='delete'){if(!confirm('یہ درخواست حذف کر دیں؟'))return;p=ref.delete();}
+  else if(st==='approved'){
+    var target=r.d.updateOf||r.id,pub=Object.assign({},r.d.pub||{name:r.d.name||''},{date:r.d.date||'',approved:LH.today()});
+    p=db.collection('public_users').doc(target).set(pub).then(function(){return ref.update({status:'approved',decided:LH.today()})});
+  }else p=ref.update({status:st,decided:LH.today()});
+  p.then(function(){LH.toast(st==='approved'?'صارف کی تصدیق ہو گئی، اب سب کو فہرست میں نظر آئے گا۔':'ہو گیا۔');LH.cloudUsersLoad();}).catch(function(e){alert('نہیں ہو سکا: '+(e.code||e.message));});
+};
+
+/* ہر فون میں تصدیق شدہ صارفین کی فہرست (صرف عوامی معلومات) */
+LH.pubUsersStart=function(){
+  if(LH._puOn||!LH._cdb)return;LH._puOn=1;
+  LH._cdb.collection('public_users').onSnapshot(function(snap){
+    var cache=!!(snap.metadata&&snap.metadata.fromCache),loc=LH.db.raw('users'),mine={};
+    loc.forEach(function(u){if(!u._cloud&&u.rid)mine[u.rid]=1});
+    var fresh=[];snap.forEach(function(d){
+      if(mine[d.id])return;var p=d.data();
+      fresh.push(Object.assign({},p,{id:'LH-'+d.id.slice(0,6).toUpperCase(),rid:d.id,status:'approved',_cloud:true}));
+    });
+    var out=cache?loc.concat(fresh.filter(function(f){return !loc.some(function(x){return x.id===f.id})})):loc.filter(function(x){return !x._cloud}).concat(fresh);
+    LH.db.put('users',out);
+    if(LH._cur==='users')LH.show('users');
+  },function(){});
+};
+/* ایڈمن: کسی صارف کو فہرست سے ہٹانا */
+LH.userRemove=function(rid){
+  if(!confirm('اس صارف کو سب فونز کی فہرست سے ہٹا دیں؟'))return;
+  LH._cdb.collection('public_users').doc(rid).delete().then(function(){LH.toast('صارف ہٹا دیا گیا۔');history.back();}).catch(function(e){alert('نہیں ہوا: '+(e.code||e.message));});
+};
+
+/* ڈویلپر کی تصویر */
+LH.devApply=function(src){
+  var c=$('devCard');if(!c||!src)return;var ph=c.querySelector('.ph');
+  ph.innerHTML='<img id="devImg" alt="" src="'+src+'" onerror="this.parentNode.textContent=\'H\'">';
+};
+LH.devStart=function(){
+  if(LH._dvOn||!LH._cdb)return;LH._dvOn=1;
+  LH._cdb.collection('app_config').doc('developer').onSnapshot(function(d){
+    if(d.exists&&d.data().photo){try{localStorage.setItem('lh_devphoto',d.data().photo)}catch(e){}LH.devApply(d.data().photo);}
+  },function(){});
+};
+(function(){
+  var _he=LH.homeExtra;
+  LH.homeExtra=function(){_he.apply(LH,arguments);var s=null;try{s=localStorage.getItem('lh_devphoto')}catch(e){}if(s)LH.devApply(s);};
+  LH.homeExtra();
+  var _s=LH.shell;
+  LH.shell=function(){
+    _s.apply(LH,arguments);var b=$('innerBody');if(!b)return;
+    if(LH._cur==='settings'&&LH.isAdmDev()&&!$('devbtn')){
+      var n=[].slice.call(b.querySelectorAll('.note.blue')).filter(function(x){return /ورژن/.test(x.textContent)})[0];
+      var h='<button class="gobtn" id="devbtn" onclick="openPage(\'devphoto\')">ڈویلپر کی تصویر تبدیل کریں (ایڈمن)</button>';
+      if(n)n.insertAdjacentHTML('beforebegin',h);else b.insertAdjacentHTML('beforeend',h);
+    }
+    var m=/^user:(.+)$/.exec(LH._cur||'');
+    if(m&&LH.isAdmin()&&!$('urmbtn')){
+      var rec=LH.db.raw('users').filter(function(x){return x.id===m[1]})[0];
+      if(rec&&rec._cloud&&rec.rid)b.insertAdjacentHTML('beforeend','<button class="delbtn" id="urmbtn" onclick="LH.userRemove(\''+LH.esc(rec.rid)+'\')">اس صارف کو فہرست سے ہٹائیں</button><div style="height:20px"></div>');
+    }
+  };
+})();
+LH.route('devphoto',function(){
+  if(!LH.isAdmin())return LH.admLogin();
+  LH._dp='';
+  LH.shell('ڈویلپر کی تصویر','#123D2D','<div class="note blue">یہاں سے تصویر بدلنے پر وہ سب فونز میں نظر آئے گی۔ چوکور اور صاف تصویر چنیں۔</div><div class="fm us"><label>نئی تصویر</label><input type="file" id="dp-file" accept="image/*" onchange="LH.devPick(this)"><img id="dp-prev" class="pc-prev" alt=""></div><button class="addbtn us" onclick="LH.devSave()">تصویر محفوظ کریں</button>','n-profile');
+});
+LH.devPick=function(inp){
+  var f=inp.files&&inp.files[0];if(!f)return;var r=new FileReader();
+  r.onload=function(){var im=new Image();im.onload=function(){
+    var s=Math.min(1,320/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);
+    c.getContext('2d').drawImage(im,0,0,c.width,c.height);LH._dp=c.toDataURL('image/jpeg',0.75);
+    var p=$('dp-prev');if(p){p.src=LH._dp;p.style.display='block';}
+  };im.src=r.result;};r.readAsDataURL(f);
+};
+LH.devSave=function(){
+  if(!LH._dp){alert('پہلے تصویر چنیں۔');return;}
+  if(!LH._cdb){alert('کلاؤڈ سے رابطہ نہیں ہے۔');return;}
+  LH._cdb.collection('app_config').doc('developer').set({photo:LH._dp,updated:LH.today()}).then(function(){
+    try{localStorage.setItem('lh_devphoto',LH._dp)}catch(e){}LH.devApply(LH._dp);LH.toast('ڈویلپر کی تصویر بدل گئی۔');history.back();
+  }).catch(function(e){alert('تصویر محفوظ نہیں ہوئی: '+(e.code||e.message));});
+};
+var _iv=setInterval(function(){if(LH._cdb){clearInterval(_iv);LH.pubUsersStart();LH.devStart();LH.userSync();}},500);
 </script>
 
 </body>
