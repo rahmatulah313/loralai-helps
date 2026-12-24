@@ -3834,5 +3834,76 @@ LH.devCardEdit=function(){
 })();
 </script>
 
+<style>
+.tm{margin:18px 0;border-top:2px solid #23834D;padding-top:8px}.tm h3{color:#166534}
+.tm .c{background:#fff;border:1px solid #d7e5dc;border-radius:14px;padding:12px;margin:8px 0}
+.tm a{color:#23834D;direction:ltr;display:inline-block;margin-left:12px}
+.rx{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}.rx button{border:1px solid #d7e5dc;background:#fff;color:inherit;border-radius:20px;padding:6px 10px;font-size:18px}
+.rx button.on{background:#dcfce7;border-color:#23834D}
+</style>
+<script>
+/* ===== ایڈمن ٹیم (زیادہ سے زیادہ 10) اور 8 ری ایکٹ ===== */
+(function(){
+var F=[['name','نام'],['post','عہدہ'],['mob','موبائل'],['wa','واٹس ایپ'],['area','علاقہ'],['info','تعارف']];
+function team(){try{return JSON.parse(localStorage.getItem('lh_team'))||[]}catch(e){return []}}
+function keep(a){try{localStorage.setItem('lh_team',JSON.stringify(a))}catch(e){}}
+function save(a,done){
+  if(!LH._cdb){alert('کلاؤڈ سے رابطہ نہیں۔ انٹرنیٹ چیک کریں۔');return;}
+  LH._cdb.collection('app_config').doc('admins').set({list:a}).then(function(){keep(a);LH.toast('محفوظ ہو گیا۔');done()})
+  .catch(function(e){alert('محفوظ نہیں ہوا: '+(e.code||e.message)+'\nایڈمن لاگ اِن اور Firestore Rules (app_config) چیک کریں۔')});
+}
+function card(x,i,edit){
+  var h='<div class="c"><div class="pcflex">'+LH.pcAv(x,LH.UC,true)+'<div><h3>'+LH.esc(x.name)+'</h3><span class="idb">'+LH.esc(x.post||'ایڈمن')+'</span></div></div>';
+  if(x.area)h+='<div>علاقہ: '+LH.esc(x.area)+'</div>';
+  if(x.info)h+='<div style="white-space:pre-line">'+LH.esc(x.info)+'</div>';
+  if(x.mob)h+='<a href="tel:'+LH.esc(x.mob)+'">📞 '+LH.esc(x.mob)+'</a>';
+  if(x.wa)h+='<a href="https://wa.me/'+LH.esc(x.wa.replace(/\D/g,'').replace(/^0/,'92'))+'">واٹس ایپ '+LH.esc(x.wa)+'</a>';
+  if(edit)h+='<button class="gobtn" onclick="openPage(\'team:'+i+'\')">ترمیم</button><button class="delbtn" onclick="LH.tmDel('+i+')">ہٹائیں</button>';
+  return h+'</div>';
+}
+LH.route('team',function(i){
+  if(!LH.isAdmin())return LH.admLogin();
+  var a=team(),n=(i===undefined||i==='')?-1:+i,x=a[n]||{};
+  var h='<div class="note blue">ایڈمن: '+a.length+' / 10</div>';
+  if(n>=0||a.length<10){
+    h+='<div class="fm us">'+F.map(function(f){return '<label>'+f[1]+'</label><input type="text" id="tm-'+f[0]+'" value="'+LH.esc(x[f[0]]||'').replace(/"/g,'&quot;')+'">'}).join('')+
+    '<label>تصویر</label><input type="file" accept="image/*" onchange="LH.phPick(this)"><img id="ph-prev" class="pc-prev" alt=""></div>'+
+    '<button class="addbtn us" onclick="LH.tmSave('+n+')">'+(n<0?'ایڈمن شامل کریں':'تبدیلی محفوظ کریں')+'</button>';
+  }
+  h+='<div class="tm">'+a.map(function(y,k){return card(y,k,true)}).join('')+'</div>';
+  LH.shell('ایڈمن ٹیم','#123D2D',h,'n-profile');
+});
+LH.tmSave=function(n){
+  var a=team(),o={photo:LH._ph||(a[n]&&a[n].photo)||''};
+  F.forEach(function(f){o[f[0]]=$('tm-'+f[0]).value.trim()});
+  if(!o.name){alert('نام لکھیں۔');return;}
+  if(n>=0)a[n]=o;else if(a.length<10)a.push(o);else return;
+  save(a,function(){LH.show('team')});
+};
+LH.tmDel=function(i){if(!confirm('اس ایڈمن کو ہٹائیں؟'))return;var a=team();a.splice(i,1);save(a,function(){LH.show('team')})};
+
+var E=['👍','❤️','😂','😮','😢','😡','🙏','👏'];
+function mine(){try{return JSON.parse(localStorage.getItem('lh_react'))||{}}catch(e){return {}}}
+function rx(id){var m=mine()[id];return E.map(function(e,i){return '<button class="'+(m===i?'on':'')+'" onclick="LH.react(\''+LH.esc(id)+'\','+i+')">'+e+(m===i?' 1':'')+'</button>'}).join('')}
+LH.react=function(id,i){var m=mine();if(m[id]===i)delete m[id];else m[id]=i;try{localStorage.setItem('lh_react',JSON.stringify(m))}catch(e){}$('rx').innerHTML=rx(id)};
+
+var sh=LH.shell;
+LH.shell=function(){
+  sh.apply(LH,arguments);
+  var b=$('innerBody'),c=LH._cur||'';if(!b)return;
+  var an=/^anp:(.+)$/.exec(c);
+  if(an&&!$('rx'))b.insertAdjacentHTML('beforeend','<div class="rx" id="rx">'+rx(an[1])+'</div>');
+  if(c==='users'&&LH.isAdmin()&&!$('apbtn'))b.insertAdjacentHTML('afterbegin','<button class="gobtn" id="apbtn" onclick="openPage(\'admin\')">نئے صارفین کی درخواستیں منظور کریں</button>');
+  if((c==='admin'&&LH.isAdmin())&&!$('tmbtn'))b.insertAdjacentHTML('afterbegin','<button class="gobtn" id="tmbtn" onclick="openPage(\'team\')">ایڈمن ٹیم (10 تک)</button>');
+  if((c==='profile'||/^user:/.test(c))&&!$('tmblk')){
+    var a=team();if(a.length)b.insertAdjacentHTML('beforeend','<div class="tm" id="tmblk"><h3>ہمارے ایڈمن</h3>'+a.map(function(x,i){return card(x,i)}).join('')+'</div>');
+  }
+};
+var t=setInterval(function(){
+  if(!LH._cdb)return;clearInterval(t);
+  LH._cdb.collection('app_config').doc('admins').onSnapshot(function(d){if(d.exists)keep(d.data().list||[])},function(){});
+},1000);
+})();
+</script>
 </body>
 </html>
