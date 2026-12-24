@@ -3811,5 +3811,28 @@ LH.devSave=function(){
 var _iv=setInterval(function(){if(LH._cdb){clearInterval(_iv);LH.pubUsersStart();LH.devStart();LH.userSync();}},500);
 </script>
 
+<style>.dev.ed{cursor:pointer;border:1.5px dashed #23834D}.dev .pen{width:34px;height:34px;border-radius:50%;background:#23834D;color:#fff;display:grid;place-items:center;font-size:16px;flex:none}</style>
+<script>
+/* ===== حصہ 33: ڈویلپر کارڈ پر ایڈمن کے لیے تصویر بدلنے کا بٹن ===== */
+LH.devCardEdit=function(){
+  var c=$('devCard');if(!c)return;
+  if(LH.isAdmDev()){
+    c.classList.add('ed');c.onclick=function(){openPage('devphoto')};
+    if(!c.querySelector('.pen'))c.insertAdjacentHTML('beforeend','<span class="pen" aria-label="تصویر بدلیں">✎</span>');
+  }else{c.classList.remove('ed');c.onclick=null;var p=c.querySelector('.pen');if(p)p.remove();}
+};
+(function(){
+  var _he=LH.homeExtra;LH.homeExtra=function(){_he.apply(LH,arguments);LH.devCardEdit();};
+  LH.homeExtra();
+  LH.devSave=function(){
+    if(!LH._dp){alert('پہلے تصویر چنیں۔');return;}
+    if(!LH._cdb){alert('کلاؤڈ سے رابطہ نہیں ہے۔ انٹرنیٹ چیک کریں۔');return;}
+    LH._cdb.collection('app_config').doc('developer').set({photo:LH._dp,updated:LH.today()}).then(function(){
+      try{localStorage.setItem('lh_devphoto',LH._dp)}catch(e){}LH.devApply(LH._dp);LH.toast('ڈویلپر کی تصویر بدل گئی۔');history.back();
+    }).catch(function(e){alert('تصویر محفوظ نہیں ہوئی ('+(e.code||e.message)+')۔'+(e.code==='permission-denied'?' ایڈمن لاگ اِن اور Firestore Rules میں app_config کا حصہ چیک کریں۔':''));});
+  };
+})();
+</script>
+
 </body>
 </html>
