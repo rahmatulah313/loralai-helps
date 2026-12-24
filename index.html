@@ -4029,5 +4029,81 @@ LH.homeExtra=function(){
 LH.homeExtra();
 })();
 </script>
+<style>#tmblk,#tmbtn,#spb{display:none!important}
+.p10{display:grid;grid-template-columns:repeat(8,1fr);gap:5px;margin:18px 0}
+.p10>*{aspect-ratio:1;width:100%;border-radius:50%;border:1px dashed #23834D;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:0;background:none;color:#23834D}
+.p10 img,.spa img{width:100%;height:100%;object-fit:cover}.spa{margin:14px 0}.spa img{border-radius:14px;height:auto}</style>
+<script>
+/* ===== 10 تصویری خانے، اسپانسر کی جگہ، نمبر کے بغیر درخواست، کلاؤڈ سے حذف ===== */
+(function(){
+var T=[],S=[],esc=function(s){return LH.esc(s||'').replace(/"/g,'&quot;')};
+var W={top:'ہوم کے اوپر',bottom:'ہوم کے آخر میں',ann:'اعلانات میں',profile:'پروفائل میں'};
+function fail(e){alert('کام نہیں ہوا: '+(e.code||e.message))}
+function put(doc,list,ok){if(!LH._cdb){alert('انٹرنیٹ چیک کریں۔');return}LH._cdb.collection('app_config').doc(doc).set({list:list}).then(ok).catch(fail)}
+function shrink(file,max,cb){var im=new Image();im.onload=function(){var k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(im.src);cb(c.toDataURL('image/jpeg',.6))};im.src=URL.createObjectURL(file)}
+
+/* 10 خانے */
+function boxes(){
+  var ad=LH.isAdmin(),h=T.map(function(p,i){return '<div onclick="LH.p10Del('+i+')"><img src="'+esc(p)+'" alt=""></div>'}).join('');
+  if(ad&&T.length<10)h+='<label>＋<input type="file" accept="image/*" hidden onchange="LH.p10Add(this)"></label>';
+  return h;
+}
+LH.p10Add=function(el){if(el.files[0])shrink(el.files[0],160,function(d){var l=T.concat(d).slice(0,10);put('team10',l,function(){T=l;paint()})})};
+LH.p10Del=function(i){if(!LH.isAdmin()||!confirm('یہ تصویر ہٹائیں؟'))return;var l=T.slice();l.splice(i,1);put('team10',l,function(){T=l;paint()})};
+
+/* اسپانسر کے اشتہار */
+function ads(w){return S.filter(function(a){return a.where===w}).map(function(a){return '<div class="spa"><img src="'+esc(a.img)+'" alt=""></div>'}).join('')}
+function slot(id,w,target,pos){var e=$(id);if(!e){if(!target)return;target.insertAdjacentHTML(pos,'<div id="'+id+'"></div>');e=$(id)}e.innerHTML=ads(w)}
+function paint(){
+  var c=LH._cur||'',b=$('innerBody'),g=$('grid');
+  if(g){slot('spTop','top',g,'beforebegin');slot('spBot','bottom',g.parentNode,'beforeend');
+    if(!$('spreq'))g.parentNode.insertAdjacentHTML('beforeend','<button class="gobtn" id="spreq" onclick="openPage(\'sponsor\')">اسپانسرشپ کی درخواست</button>')}
+  if(!b)return;
+  if(c==='announces'||/^anp:/.test(c))slot('spAnn','ann',b,'beforeend');
+  if(c==='profile'){slot('spPro','profile',b,'beforeend');if(!$('p10'))b.insertAdjacentHTML('beforeend','<div class="p10" id="p10"></div>');$('p10').innerHTML=boxes()}
+}
+LH.route('sponsor',function(){
+  LH.shell('اسپانسرشپ','#166534','<div class="note blue">ایک دن 500، ایک ہفتہ 1500، ایک مہینہ 5000 روپے۔<br>اپنی معلومات بھیجیں، ہم رابطہ کر کے ادائیگی کا طریقہ بتائیں گے۔</div><div class="fm us"><label>نام</label><input id="sr-n"><label>موبائل</label><input id="sr-m" type="tel"><label>مدت</label><select id="sr-p"><option>ایک دن</option><option>ایک ہفتہ</option><option>ایک مہینہ</option></select></div><button class="addbtn us" onclick="LH.spSend()">درخواست بھیجیں</button>','n-home');
+});
+LH.spSend=function(){
+  var n=$('sr-n').value.trim(),m=$('sr-m').value.trim();
+  if(!n||!m||!LH._cdb){alert('نام، موبائل لکھیں اور انٹرنیٹ چیک کریں۔');return}
+  LH._cdb.collection('sponsor_requests').add({name:n,mobile:m,plan:$('sr-p').value,date:LH.today()}).then(function(){alert('درخواست پہنچ گئی۔')}).catch(fail);
+};
+LH.route('spadmin',function(){
+  if(!LH.isAdmin())return LH.admLogin();
+  LH.shell('اسپانسرشپ کا انتظام','#123D2D','<div class="fm us"><label>اشتہار کہاں لگے؟</label><select id="sa-w">'+Object.keys(W).map(function(k){return '<option value="'+k+'">'+W[k]+'</option>'}).join('')+'</select><label>اشتہار کی تصویر</label><input type="file" accept="image/*" onchange="LH.spAdd(this)"></div>'+
+  S.map(function(a,i){return '<div class="note">'+W[a.where]+'<div class="spa"><img src="'+esc(a.img)+'"></div><button class="delbtn" onclick="LH.spDel('+i+')">ہٹائیں</button></div>'}).join('')+'<div id="srl"></div>','n-profile');
+  if(LH._cdb)LH._cdb.collection('sponsor_requests').get().then(function(s){var h='<h3>درخواستیں</h3>';s.forEach(function(d){var r=d.data();h+='<div class="note">'+esc(r.name)+'<br>'+esc(r.mobile)+'<br>'+esc(r.plan)+' — '+esc(r.date)+'</div>'});if($('srl'))$('srl').innerHTML=h}).catch(fail);
+});
+LH.spAdd=function(el){if(el.files[0])shrink(el.files[0],600,function(d){var l=S.concat({where:$('sa-w').value,img:d});put('sponsors',l,function(){S=l;LH.show('spadmin')})})};
+LH.spDel=function(i){var l=S.slice();l.splice(i,1);put('sponsors',l,function(){S=l;LH.show('spadmin')})};
+
+/* کلاؤڈ کے اندراجات حذف کرنا (سب فونز سے) */
+var C=[];
+LH.route('cloudall',function(){
+  if(!LH.isAdmin())return LH.admLogin();
+  LH.shell('سب فونز سے حذف کریں','#7f1d1d','<div id="cl">لوڈ ہو رہا ہے...</div>','n-profile');
+  LH._cdb.collection('public_records').get().then(function(s){C=[];var h='';s.forEach(function(d){var x=d.data(),r=x.record||{},i=C.push(d.id)-1;h+='<div class="note">'+esc(r.name||r.title||x.id)+'<br>'+esc(x.store)+'<br><button class="delbtn" onclick="LH.clDel('+i+')">حذف</button></div>'});if($('cl'))$('cl').innerHTML=h||'کلاؤڈ میں کوئی اندراج نہیں۔'}).catch(fail);
+});
+LH.clDel=function(i){if(confirm('سب فونز سے حذف کریں؟'))LH._cdb.collection('public_records').doc(C[i]).delete().then(function(){LH.show('cloudall')}).catch(fail)};
+
+var sh=LH.shell;
+LH.shell=function(){
+  sh.apply(LH,arguments);
+  var b=$('innerBody');
+  if(b&&LH._cur==='admin'&&LH.isAdmin()&&!$('spab'))b.insertAdjacentHTML('afterbegin','<button class="gobtn" id="spab" onclick="openPage(\'spadmin\')">اسپانسرشپ کا انتظام</button><button class="gobtn" onclick="openPage(\'cloudall\')">سب فونز سے حذف کریں</button>');
+  paint();
+};
+var he=LH.homeExtra;LH.homeExtra=function(){he.apply(LH,arguments);paint()};
+var t=setInterval(function(){
+  if(!LH._cdb)return;clearInterval(t);
+  var c=LH._cdb.collection('app_config');
+  c.doc('team10').onSnapshot(function(d){T=d.exists?d.data().list:[];paint()},function(){});
+  c.doc('sponsors').onSnapshot(function(d){S=d.exists?d.data().list:[];paint()},function(){});
+},1000);
+paint();
+})();
+</script>
 </body>
 </html>
