@@ -3674,7 +3674,7 @@ LH.openHash=function(){
   var _he=LH.homeExtra;
   LH.homeExtra=function(){
     _he.apply(LH,arguments);
-    if(!$('devCard')&&$('grid'))$('grid').insertAdjacentHTML('afterend','<div class="dev" id="devCard"><div class="ph"><img src="developer.jpg" alt="" onerror="this.parentNode.textContent=\'H\'"></div><div style="flex:1"><small>ایپ ڈویلپر</small><b>Hafiz Rahmat ullah Khalid</b></div></div>');
+    if(!$('devCard')&&$('grid'))$('grid').insertAdjacentHTML('afterend','<div class="dev" id="devCard"><div class="ph"><img src="developer.jpg" alt="" onerror="if(this.parentNode)this.parentNode.textContent=\'H\'"></div><div style="flex:1"><small>ایپ ڈویلپر</small><b>Hafiz Rahmat ullah Khalid</b></div></div>');
   };
   LH.homeExtra();
 })();
@@ -3761,7 +3761,7 @@ LH.userRemove=function(rid){
 /* ڈویلپر کی تصویر */
 LH.devApply=function(src){
   var c=$('devCard');if(!c||!src)return;var ph=c.querySelector('.ph');
-  ph.innerHTML='<img id="devImg" alt="" src="'+src+'" onerror="this.parentNode.textContent=\'H\'">';
+  ph.innerHTML='<img id="devImg" alt="" src="'+src+'" onerror="if(this.parentNode)this.parentNode.textContent=\'H\'">';
 };
 LH.devStart=function(){
   if(LH._dvOn||!LH._cdb)return;LH._dvOn=1;
@@ -3892,7 +3892,7 @@ LH.shell=function(){
   sh.apply(LH,arguments);
   var b=$('innerBody'),c=LH._cur||'';if(!b)return;
   var an=/^anp:(.+)$/.exec(c);
-  if(an&&!$('rx'))b.insertAdjacentHTML('beforeend','<div class="rx" id="rx">'+rx(an[1])+'</div>');
+  if(an&&!$('rx')){var h='<div class="rx" id="rx">'+rx(an[1])+'</div>',f=b.querySelector('button');if(f)f.insertAdjacentHTML('beforebegin',h);else b.insertAdjacentHTML('beforeend',h);}
   if(c==='users'&&LH.isAdmin()&&!$('apbtn'))b.insertAdjacentHTML('afterbegin','<button class="gobtn" id="apbtn" onclick="openPage(\'admin\')">نئے صارفین کی درخواستیں منظور کریں</button>');
   if((c==='admin'&&LH.isAdmin())&&!$('tmbtn'))b.insertAdjacentHTML('afterbegin','<button class="gobtn" id="tmbtn" onclick="openPage(\'team\')">ایڈمن ٹیم (10 تک)</button>');
   if((c==='profile'||/^user:/.test(c))&&!$('tmblk')){
